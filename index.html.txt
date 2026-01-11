@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Echoes - Synesthesia & Meditation</title>
+    <script src="https://unpkg.com/tone@14.7.77/build/Tone.js"></script>
+    <style>
+        :root { --accent: #8ab4f8; --glow: rgba(255,255,255,0.4); }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; background: #010103; overflow: hidden; touch-action: none; font-family: -apple-system, sans-serif; }
+        
+        #scent-bg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-size: cover; background-position: center; opacity: 0.15; transition: 2.5s ease; z-index: 0; filter: blur(60px); }
+
+        #perfume-wrapper { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; z-index: 10; }
+        #bottle-cap { width: 44px; height: 26px; background: linear-gradient(145deg, #eee, #888); border-radius: 4px; margin-bottom: 2px; box-shadow: 0 4px 15px rgba(0,0,0,0.6); }
+        #bottle-neck { width: 20px; height: 10px; background: #bbb; }
+
+        #bottle {
+            width: 130px; height: 175px; border-radius: 12px; position: relative;
+            background: rgba(255, 255, 255, 0.04); border: 1.5px solid rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(15px); box-shadow: inset 0 0 30px rgba(255,255,255,0.1), 0 25px 60px rgba(0,0,0,0.9);
+            overflow: hidden; 
+        }
+
+        #liquid-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; filter: saturate(1.3); }
+
+        /* 強化冥想對焦點 */
+        #mist-core {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 100px; height: 100px; border-radius: 50%;
+            filter: blur(35px); background: var(--glow);
+            opacity: 0.6; mix-blend-mode: screen; pointer-events: none;
+            box-shadow: 0 0 50px var(--accent); /* 強化對焦光暈 */
+            transition: 1.5s ease;
+        }
+
+        canvas#main-canvas { position: absolute; top: 0; left: 0; z-index: 5; pointer-events: none; }
+        
+        #category-nav { position: fixed; top: 35px; left: 0; width: 100%; display: flex; justify-content: center; gap: 35px; z-index: 200; }
+        .cat-btn { background: none; border: none; color: rgba(255,255,255,0.2); font-size: 11px; letter-spacing: 4px; text-transform: uppercase; cursor: pointer; transition: 0.4s; padding-bottom: 8px; border-bottom: 2px solid transparent; }
+        .cat-btn.active { color: #fff; border-bottom-color: #fff; }
+
+        #menu { position: fixed; bottom: 60px; left: 0; width: 100%; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; z-index: 200; padding: 0 20px; }
+        .scene-btn { display: none; padding: 12px 22px; border: 1px solid rgba(255,255,255,0.1); background: rgba(0,0,0,0.8); color: rgba(255,255,255,0.4); border-radius: 40px; font-size: 11px; cursor: pointer; transition: 0.3s; backdrop-filter: blur(10px); }
+        .scene-btn.show { display: block; }
+        .scene-btn.active { background: #fff; color: #000; font-weight: bold; transform: scale(1.05); }
+
+        #overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 300; display: flex; align-items: center; justify-content: center; transition: 1.2s; }
+        .start-btn { padding: 25px 80px; border: 1px solid #fff; background: transparent; color: white; border-radius: 60px; font-size: 1.1rem; cursor: pointer; letter-spacing: 12px; }
+    </style>
+</head>
+<body>
+
+<div id="scent-bg"></div>
+<div id="overlay"><button class="start-btn" id="startBtn">E C H O E S</button></div>
+
+<div id="category-nav">
+    <button class="cat-btn active" id="btn-RELAX" onclick="filterGroup('RELAX')">Relax</button>
+    <button class="cat-btn" id="btn-FOCUS" onclick="filterGroup('FOCUS')">Focus</button>
+    <button class="cat-btn" id="btn-ENERGIZE" onclick="filterGroup('ENERGIZE')">Energize</button>
+</div>
+
+<div id="perfume-wrapper">
+    <div id="bottle-cap"></div>
+    <div id="bottle-neck"></div>
+    <div id="bottle">
+        <canvas id="liquid-canvas"></canvas>
+        <div id="mist-core"></div>
+    </div>
+</div>
+
+<div id="menu"></div>
+<canvas id="main-canvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('main-canvas');
+    const ctx = canvas.getContext('2d');
+    const lqCanvas = document.getElementById('liquid-canvas');
+    const lqCtx = lqCanvas.getContext('2d');
+    const wrapper = document.getElementById('perfume-wrapper');
+    const mistCore = document.getElementById('mist-core');
+    const scentBg = document.getElementById('scent-bg');
+    
+    let width, height, isStarted = false;
+    let ripples = [];
+    let currentScene = 'Silk Drift';
+
+    const scenes = {
+        'Silk Drift':   { group: 'RELAX',    color: '#B0E0E6', note: 'C3', bgImg: 'https://images.unsplash.com/photo-1528459801416-a9e53bbf4e17' },
+        'Deep Blue':    { group: 'RELAX',    color: '#1a2a6c', note: 'F2', bgImg: 'https://images.unsplash.com/photo-1518837695005-2083093ee35b' },
+        'Rain Veil':    { group: 'FOCUS',    color: '#ADD8E6', note: 'Eb4', bgImg: 'https://images.unsplash.com/photo-1515694346937-94d85e41e6f0' },
+        'Zen Point':    { group: 'FOCUS',    color: '#DAA520', note: 'G3', bgImg: 'https://images.unsplash.com/photo-1499002238440-d264edd596ec' },
+        'Rise Light':   { group: 'ENERGIZE', color: '#FFD700', note: 'G4', bgImg: 'https://images.unsplash.com/photo-1470252649358-96f3e80530d8' }
+    };
+
+    const mainGain = new Tone.Gain(3.5).toDestination();
+    const padSynth = new Tone.PolySynth(Tone.Synth).connect(mainGain);
+    const sparkSynth = new Tone.MonoSynth({ oscillator: { type: "sine" }, envelope: { attack: 0.1, decay: 1.5, release: 5 } }).connect(mainGain);
+    const reverb = new Tone.Reverb(20).connect(mainGain);
+    padSynth.connect(reverb); sparkSynth.connect(reverb);
+
+    Object.keys(scenes).forEach(name => {
+        const btn = document.createElement('button');
+        btn.className = `scene-btn`;
+        btn.innerText = name;
+        btn.onclick = () => switchScene(name, btn);
+        document.getElementById('menu').appendChild(btn);
+    });
+
+    function filterGroup(group) {
+        document.querySelectorAll('.cat-btn').forEach(b => b.classList.toggle('active', b.innerText.toUpperCase() === group));
+        document.querySelectorAll('.scene-btn').forEach((btn, i) => {
+            btn.classList.toggle('show', scenes[Object.keys(scenes)[i]].group === group);
+        });
+        const first = Object.keys(scenes).find(k => scenes[k].group === group);
+        if (first && isStarted) switchScene(first, Array.from(document.getElementById('menu').children).find(b => b.innerText === first));
+    }
+
+    function switchScene(name, btn) {
+        currentScene = name;
+        const s = scenes[name];
+        document.querySelectorAll('.scene-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        scentBg.style.backgroundImage = `url('${s.bgImg}?auto=format&fit=crop&q=40&w=1200')`;
+        document.documentElement.style.setProperty('--accent', s.color);
+        mistCore.style.opacity = s.group === 'FOCUS' ? '0.8' : '0.4';
+        padSynth.releaseAll(); padSynth.triggerAttack(s.note);
+    }
+
+    document.getElementById('startBtn').addEventListener('click', async () => {
+        await Tone.start(); isStarted = true;
+        document.getElementById('overlay').style.opacity = '0';
+        setTimeout(() => document.getElementById('overlay').style.display = 'none', 1000);
+        filterGroup('RELAX');
+    });
+
+    // 調整：根據場景類型繪製截然不同的波紋
+    function drawAdaptiveWaves(t) {
+        const s = scenes[currentScene];
+        const bottleX = width / 2, bottleY = height / 2;
+        
+        ctx.save();
+        ctx.strokeStyle = s.color;
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = s.color;
+
+        if (s.group === 'RELAX') {
+            // Relax: 絲綢圓環
+            for (let i = 0; i < 4; i++) {
+                ctx.beginPath();
+                ctx.globalAlpha = 0.05 + i * 0.02;
+                ctx.lineWidth = 1 + i;
+                for (let a = 0; a <= Math.PI * 2; a += 0.1) {
+                    let r = 145 + Math.sin(a * 4 + t + i) * 20;
+                    let x = bottleX + Math.cos(a + t * 0.1) * r;
+                    let y = bottleY + Math.sin(a + t * 0.1) * r;
+                    if (a === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+            }
+        } else if (s.group === 'FOCUS') {
+            // Focus: 穩定稜鏡
+            for (let i = 0; i < 3; i++) {
+                ctx.beginPath();
+                ctx.globalAlpha = 0.08;
+                ctx.lineWidth = 1;
+                let sides = 6;
+                let r = 160 + i * 30;
+                for (let j = 0; j <= sides; j++) {
+                    let a = (j / sides) * Math.PI * 2 + t * 0.1;
+                    let x = bottleX + Math.cos(a) * (r + Math.sin(t*2)*5);
+                    let y = bottleY + Math.sin(a) * (r + Math.sin(t*2)*5);
+                    if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+            }
+        } else if (s.group === 'ENERGIZE') {
+            // Energize: 放射光束
+            for (let i = 0; i < 12; i++) {
+                ctx.beginPath();
+                ctx.globalAlpha = 0.06;
+                let angle = (i / 12) * Math.PI * 2 + t * 0.2;
+                ctx.moveTo(bottleX + Math.cos(angle) * 100, bottleY + Math.sin(angle) * 100);
+                ctx.lineTo(bottleX + Math.cos(angle) * 300, bottleY + Math.sin(angle) * 300);
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
+    }
+
+    function drawMeditationLiquid(t) {
+        const s = scenes[currentScene];
+        lqCtx.clearRect(0, 0, 130, 175);
+        const fillLevel = 175 * 0.85; 
+        lqCtx.beginPath();
+        lqCtx.moveTo(0, 175);
+        for (let x = 0; x <= 130; x++) {
+            const wave = Math.sin(x * 0.06 + t * 2.5) * 5 + Math.cos(x * 0.15 - t * 2) * 3;
+            lqCtx.lineTo(x, 175 - fillLevel + wave);
+        }
+        lqCtx.lineTo(130, 175);
+        const grad = lqCtx.createRadialGradient(65, 175 - fillLevel/2, 5, 65, 175 - fillLevel/2, 120);
+        grad.addColorStop(0, `color-mix(in srgb, ${s.color} 75%, white)`);
+        grad.addColorStop(0.5, s.color);
+        grad.addColorStop(1, `color-mix(in srgb, ${s.color} 70%, black)`);
+        lqCtx.fillStyle = grad; lqCtx.globalAlpha = 0.9; lqCtx.fill();
+    }
+
+    function animate() {
+        ctx.fillStyle = 'rgba(1, 1, 3, 0.25)'; ctx.fillRect(0, 0, width, height);
+        if (isStarted) {
+            let t = Date.now() * 0.001;
+            const s = scenes[currentScene];
+            let breath = 1 + Math.sin(t * 1.5) * 0.02;
+            wrapper.style.transform = `translate(-50%, -50%) scale(${breath})`;
+
+            drawAdaptiveWaves(t);
+            drawMeditationLiquid(t);
+
+            // 背景底波
+            ctx.beginPath(); ctx.strokeStyle = `rgba(255,255,255,0.05)`; ctx.lineWidth = 1;
+            for(let x=0; x<width; x+=15) {
+                let y = height/2 + Math.sin(x*0.002 + t) * (height/20);
+                if(x===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+            }
+            ctx.stroke();
+
+            // 調整：手指互動暈染（大面積擴散光霧）
+            ripples.forEach((r, i) => {
+                r.r += r.speed; r.opacity -= 0.01;
+                if(r.opacity <= 0) ripples.splice(i, 1);
+                else {
+                    const s = scenes[currentScene];
+                    const rippleGrad = ctx.createRadialGradient(r.x, r.y, 0, r.x, r.y, r.r);
+                    rippleGrad.addColorStop(0, `rgba(255, 255, 255, ${r.opacity * 0.5})`);
+                    rippleGrad.addColorStop(0.4, `color-mix(in srgb, ${s.color} ${r.opacity*100}%, transparent)`);
+                    rippleGrad.addColorStop(1, 'transparent');
+                    
+                    ctx.beginPath();
+                    ctx.fillStyle = rippleGrad;
+                    ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+        }
+        requestAnimationFrame(animate);
+    }
+
+    window.addEventListener('pointerdown', e => {
+        if(!isStarted || e.target.tagName === 'BUTTON') return;
+        // 增加初始半徑與速度，達成暈染效果
+        ripples.push({ x: e.clientX, y: e.clientY, r: 10, opacity: 0.8, speed: 3.5 });
+        sparkSynth.triggerAttackRelease(scenes[currentScene].note, "2n", undefined, 0.4);
+    });
+
+    window.addEventListener('resize', () => { 
+        width = canvas.width = window.innerWidth; height = canvas.height = window.innerHeight; 
+        lqCanvas.width = 130; lqCanvas.height = 175;
+    });
+    width = canvas.width = window.innerWidth; height = canvas.height = window.innerHeight;
+    lqCanvas.width = 130; lqCanvas.height = 175;
+    animate();
+</script>
+</body>
+</html>
